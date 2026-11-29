@@ -48,7 +48,7 @@
             <username type="TextField">
                 <Mask>/^[^\s]{0,64}$/</Mask>
             </username>
-            <password type="TextField">
+            <password type="UpdateOnlyTextField">
                 <Mask>/^[^\n\r]{0,128}$/</Mask>
             </password>
             <verify_tls type="BooleanField">

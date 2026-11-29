@@ -9,6 +9,7 @@ SRC="$(cd "$(dirname "$0")" && pwd)/src"
 	rm -f "/usr/local/${f#./}"
 done
 rmdir /usr/local/opnsense/mvc/app/controllers/OPNsense/Netmap/Api \
+	/usr/local/opnsense/mvc/app/controllers/OPNsense/Netmap/forms \
 	/usr/local/opnsense/mvc/app/controllers/OPNsense/Netmap \
 	/usr/local/opnsense/mvc/app/models/OPNsense/Netmap/Menu \
 	/usr/local/opnsense/mvc/app/models/OPNsense/Netmap/ACL \

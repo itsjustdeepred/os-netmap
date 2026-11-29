@@ -2,6 +2,7 @@
 
 import os
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -28,7 +29,19 @@ vlan0.20: flags=8863<UP> metric 0 mtu 1500
 \tinet 10.0.20.1 netmask 0xffffff00 broadcast 10.0.20.255
 wg1: flags=8051<UP> metric 0 mtu 1420
 \tinet 10.2.0.2 netmask 0xffffffff
+igc3: flags=8863<UP> metric 0 mtu 1500
+\tinet 192.168.8.2 netmask 0xffffff00 broadcast 192.168.8.255
 """
+
+# two uplinks: igc0 (in use, default route) and igc3 (LTE, standby)
+CONFIG = """<opnsense><interfaces>
+<wan><if>igc0</if><ipaddr>192.168.1.186</ipaddr></wan>
+<opt7><if>igc3</if><ipaddr>192.168.8.2</ipaddr></opt7>
+<opt2><if>vlan0.20</if><ipaddr>10.0.20.1</ipaddr></opt2>
+</interfaces><OPNsense><Gateways>
+<gateway_item><interface>wan</interface><ipprotocol>inet</ipprotocol><gateway>192.168.1.1</gateway></gateway_item>
+<gateway_item><interface>opt7</interface><ipprotocol>inet</ipprotocol><gateway>192.168.8.1</gateway></gateway_item>
+</Gateways></OPNsense></opnsense>"""
 
 
 class ParseTest(unittest.TestCase):
@@ -50,9 +63,16 @@ class AllowedTest(unittest.TestCase):
             stdout=IFCONFIG if cmd[0] == 'ifconfig' else 'interface: igc0\n'))
         self.patch = mock.patch.object(scan.subprocess, 'run', run)
         self.patch.start()
+        self.tmp = tempfile.NamedTemporaryFile('w', suffix='.xml')
+        self.tmp.write(CONFIG)
+        self.tmp.flush()
+        self.config = mock.patch.object(scan, 'CONFIG_XML', self.tmp.name)
+        self.config.start()
 
     def tearDown(self):
         self.patch.stop()
+        self.config.stop()
+        self.tmp.close()
 
     def test_lan_device_allowed(self):
         self.assertIsNone(scan.allowed('10.0.20.50'))
@@ -63,6 +83,17 @@ class AllowedTest(unittest.TestCase):
         self.assertIn('not on a network', scan.allowed('10.9.9.9'))
         self.assertIn('private', scan.allowed('8.8.8.8'))
         self.assertIn('not an IPv4', scan.allowed('nonsense'))
+
+    def test_standby_uplink_refused(self):
+        # the default route is on igc0; igc3 is an uplink too, known from its gateway
+        self.assertEqual(scan.uplink_interfaces(), {'igc0', 'igc3'})
+        self.assertIn('uplink', scan.allowed('192.168.8.1'))
+
+    def test_without_configuration_the_default_route_still_counts(self):
+        with mock.patch.object(scan, 'CONFIG_XML', '/nonexistent/config.xml'):
+            self.assertEqual(scan.uplink_interfaces(), {'igc0'})
+            self.assertIn('uplink', scan.allowed('192.168.1.10'))
+            self.assertIsNone(scan.allowed('10.0.20.50'))
 
 
 if __name__ == '__main__':

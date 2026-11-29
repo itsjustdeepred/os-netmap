@@ -3,6 +3,10 @@
 const assert = require('assert');
 global.window = {};
 global.jQuery = function () {};
+// the one jQuery helper the data model needs
+global.jQuery.each = function (o, fn) {
+    if (Array.isArray(o)) { o.forEach(function (v, i) { fn(i, v); }); } else { Object.keys(o || {}).forEach(function (k) { fn(k, o[k]); }); }
+};
 require('../src/opnsense/www/js/netmap/netmap.js');
 const N = window.Netmap;
 
@@ -23,9 +27,20 @@ assert.ok(N.inCidr('10.0.20.5', '10.0.20.1/24'));
 assert.ok(!N.inCidr('10.0.21.5', '10.0.20.1/24'));
 assert.ok(N.inCidr('192.168.1.10', '192.168.0.0/16'));
 assert.ok(!N.inCidr('nonsense', '10.0.0.0/8'));
-console.log('netmap.js: all tests passed');
 assert.strictEqual(N.portLabel('17', '67'), 'UDP 67 · DHCP');
 assert.strictEqual(N.portLabel('6', '443'), 'TCP 443 · HTTPS');
 assert.strictEqual(N.portLabel('tcp', '22'), 'TCP 22 · SSH');
 assert.strictEqual(N.portLabel('6', '4007'), 'TCP 4007');
-console.log('port labels: ok');
+
+// a device that changed address does not keep the old one (and the traffic of whoever got it)
+const m = new N.Model();
+m.loadInterfaces([{identifier: 'opt1', description: 'IoT', device: 'vlan0.20', addr4: '10.0.20.1/24', ipv4: [{ipaddr: '10.0.20.1/24'}]}]);
+const mac = 'aa:bb:cc:00:11:22';
+m.loadHosts([], [], [{mac: mac, ip: '10.0.20.50'}]);
+assert.deepStrictEqual(Object.keys(m.hosts[mac].ips), ['10.0.20.50']);
+m.loadHosts([], [], [{mac: mac, ip: '10.0.20.77'}, {mac: 'aa:bb:cc:00:11:33', ip: '10.0.20.50'}]);
+assert.deepStrictEqual(Object.keys(m.hosts[mac].ips), ['10.0.20.77']);
+assert.strictEqual(m.byIp['10.0.20.50'].mac, 'aa:bb:cc:00:11:33');
+m.loadHosts([], [], []);
+assert.deepStrictEqual(m.hosts, {});
+console.log('netmap.js: all tests passed');

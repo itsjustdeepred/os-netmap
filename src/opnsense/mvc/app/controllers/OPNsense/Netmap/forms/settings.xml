@@ -79,6 +79,7 @@
         <id>netmap.adguard.password</id>
         <label>Password</label>
         <type>password</type>
+        <help>Never shown again once saved: leave it empty to keep the current password.</help>
     </field>
     <field>
         <id>netmap.adguard.verify_tls</id>

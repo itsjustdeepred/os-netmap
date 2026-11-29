@@ -54,7 +54,8 @@ class AdguardController extends ApiControllerBase
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_TIMEOUT => 15,
-            CURLOPT_USERPWD => (string)$ag->username . ':' . (string)$ag->password,
+            // the password field never prints its value (so the API cannot return it): read it explicitly
+            CURLOPT_USERPWD => (string)$ag->username . ':' . $ag->password->getValue(),
             CURLOPT_SSL_VERIFYPEER => $verify,
             CURLOPT_SSL_VERIFYHOST => $verify ? 2 : 0,
         ]);

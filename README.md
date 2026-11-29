@@ -60,8 +60,8 @@ everything else works the same.
 * The browser only talks to the firewall. The firewall only talks to the
   services configured in the plugin settings (for example AdGuard Home).
 * Port scans run on the firewall, only towards private addresses of the
-  networks attached to it, never towards the uplink, VPNs or the firewall
-  itself.
+  networks attached to it, never towards an uplink (every interface with a
+  gateway, also a standby one), VPNs or the firewall itself.
 * Names, kinds and notes are stored in the firewall configuration
   (`config.xml`); scan results in `/var/db/netmap`.
 
@@ -95,6 +95,7 @@ Settings**.
 | ACL | Grants |
 |---|---|
 | Reporting: Network Map | The map and read access to the data it shows |
+| Reporting: Network Map: edit devices | Names, kinds, notes, groups and approval of devices, the plugin settings, DNS blocking and rules in AdGuard Home |
 | Reporting: Network Map: scan devices | Starting port scans |
 
 Firewall, DHCP and DNS changes additionally need the privileges of the

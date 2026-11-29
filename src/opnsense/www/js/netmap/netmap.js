@@ -282,6 +282,9 @@
     Model.prototype.loadHosts = function (discovery, leases, arp) {
         var self = this;
         var fresh = {};
+        // addresses, lease and ARP name are rebuilt on every read: an address a device gave up
+        // must not keep counting the traffic of the device that got it next
+        $.each(self.hosts, function (_, h) { h.ips = {}; h.lease = null; h.arpName = ''; });
         $.each(discovery || [], function (_, r) {
             var h = self.host(r.ether_address);
             if (!h) { return; }
@@ -530,6 +533,7 @@
             $root.find('[data-link]').removeClass('active').filter('[data-link="' + filters.link + '"]').addClass('active');
             $root.find('.nm-active').prop('checked', filters.active);
             $root.find('.nm-offline').prop('checked', filters.offline);
+            $root.find('.nm-withports').prop('checked', !!filters.ports);
             $root.find('.nm-sort').val(filters.sort);
             // the physical view needs switch and access point data: without it there is only one view and no choice
             var physical = !!(model.instanton && model.instanton.topology);
@@ -540,10 +544,10 @@
         $root.on('click', '[data-view]', function () { filters.view = $(this).data('view'); save(); syncToolbar(); draw(); });
         $root.on('click', '[data-link]', function () { filters.link = $(this).data('link'); save(); syncToolbar(); draw(); });
         $root.on('input', '.nm-q', function () { filters.q = $(this).val().toLowerCase(); draw(); });
-        $root.on('change', '.nm-type', function () { filters.type = $(this).val(); draw(); });
+        $root.on('change', '.nm-type', function () { filters.type = $(this).val(); save(); draw(); });
         $root.on('change', '.nm-active', function () { filters.active = this.checked; save(); draw(); });
         $root.on('change', '.nm-offline', function () { filters.offline = this.checked; save(); draw(); });
-        $root.on('change', '.nm-withports', function () { filters.ports = this.checked; draw(); });
+        $root.on('change', '.nm-withports', function () { filters.ports = this.checked; save(); draw(); });
         $root.on('click', '.nm-filter-menu', function (e) { e.stopPropagation(); });
         $root.on('change', '.nm-sort', function () { filters.sort = $(this).val(); save(); draw(); });
         $root.on('click', '.nm-chip', function () {
@@ -839,6 +843,7 @@
             selected = mac;
             editing = null;
             drawerData = {rows: [], prev: {}, history: [], log: [], scan: null, hist: null, dns: null};
+            dnsError = '';
             loadHistory();
             loadAdguard();
             $drawer.html('<div class="nm-dtop"></div><div class="nm-dedit"></div><div class="nm-dlive"></div>');
@@ -905,6 +910,7 @@
             search('netmap/scan/start/' + h.mac.replace(/:/g, '-') + '/' + encodeURIComponent(h.ip) + '/' + profile, {}).done(function (d) {
                 drawerData.scan = d;
                 renderDrawer();
+                clearTimeout(timers.scan);
                 if (d && d.status === 'running') { timers.scan = setTimeout(loadScan, 3000); }
             }).fail(function (xhr) {
                 drawerData.scan = {status: 'error', message: xhr.status === 403 ? 'your account may not start scans ' +
@@ -1038,6 +1044,9 @@
                 if (selected && !document.hidden) { timers.live = setTimeout(pollDevice, EVERY.live * 1000); }
             });
         }
+
+        // the live poll stops while the tab is hidden; pick it up again when it is shown
+        $(document).on('visibilitychange', function () { if (!document.hidden && selected) { pollDevice(); } });
 
         function remoteName(ip) {
             var h = model.byIp[ip];
@@ -1181,13 +1190,6 @@
         // ---- name, kind and DHCP reservation -------------------------------
         var editing = null;     // 'device' or 'dhcp' while a form is open
         var keaPending = false; // Kea reservations changed but not applied yet
-
-        function kindOptions(current) {
-            return '<option value="">automatic (' + esc(TYPES[guessType([selectedHost().autoName], selectedHost().vendor)[0]][0]) + ')</option>' +
-                $.map(Object.keys(TYPES).sort(function (a, b) { return TYPES[a][0].localeCompare(TYPES[b][0]); }), function (t) {
-                    return '<option value="' + t + '"' + (t === current ? ' selected' : '') + '>' + esc(TYPES[t][0]) + '</option>';
-                }).join('');
-        }
 
         function selectedHost() { return model.hosts[selected]; }
 
@@ -1742,6 +1744,14 @@
         });
 
         // ---- DNS from AdGuard Home ------------------------------------------
+        var dnsError = '';  // last refused AdGuard Home change, shown in the DNS tab
+
+        function dnsFailed(r, xhr) {
+            dnsError = xhr ? (xhr.status === 403 ? 'your account may not change AdGuard Home (privilege "Reporting: Network Map: edit devices")'
+                : 'HTTP ' + xhr.status) : ((r && r.message) || 'AdGuard Home refused the change');
+            renderDrawer();
+        }
+
         function loadAdguard() {
             var h = selectedHost();
             if (!opts.adguard || !h || !h.ip) { return; }
@@ -1757,8 +1767,9 @@
         function adguardHtml(h) {
             var d = drawerData.dns;
             if (!d || d.loading) { return '<p class="small text-muted">' + icon('spinner fa-pulse') + ' asking AdGuard Home...</p>'; }
-            if (d.status !== 'ok') { return '<p class="small text-danger">' + icon('exclamation-triangle') + ' ' + esc(d.message || 'no answer') + '</p>'; }
-            var html = '<div class="nm-edit-row nm-fw-row">' + (d.dns_blocked
+            var failed = dnsError ? '<div class="alert alert-danger small">' + icon('exclamation-triangle') + ' ' + esc(dnsError) + '</div>' : '';
+            if (d.status !== 'ok') { return failed + '<p class="small text-danger">' + icon('exclamation-triangle') + ' ' + esc(d.message || 'no answer') + '</p>'; }
+            var html = failed + '<div class="nm-edit-row nm-fw-row">' + (d.dns_blocked
                 ? '<button type="button" class="btn btn-xs btn-success" data-dns-block="0">' + icon('unlock') + ' Allow DNS</button>' +
                   '<div><b>DNS:</b> <span class="text-danger">blocked in AdGuard Home</span></div>'
                 : '<button type="button" class="btn btn-xs btn-warning" data-dns-block="1">' + icon('ban') + ' Block DNS</button>' +
@@ -1810,15 +1821,16 @@
                 action === 'remove' ? 'Remove rule' : (action === 'block' ? 'Block' : 'Allow'), action === 'block').always(function () {
                     $(document).off('change.nmscope');
                 }).done(function () {
+                    dnsError = '';
                     search('netmap/adguard/rule', {domain: domain, action: action, scope: action === 'remove' ? scopeFixed : scope, ip: h.ip})
                         .done(function (r) {
-                            if (!r || r.status !== 'ok') { fwMessage('danger', esc((r && r.message) || 'AdGuard Home refused the rule')); }
+                            if (!r || r.status !== 'ok') { dnsFailed(r); }
                             loadAdguard();
-                        });
+                        }).fail(function (xhr) { dnsFailed(null, xhr); });
                 });
         });
 
-        $drawer.on('click', '[data-dns-reload]', function (e) { e.preventDefault(); loadAdguard(); renderDrawer(); });
+        $drawer.on('click', '[data-dns-reload]', function (e) { e.preventDefault(); dnsError = ''; loadAdguard(); renderDrawer(); });
         $drawer.on('click', '[data-dns-block]', function () {
             var h = selectedHost(), block = $(this).data('dns-block') === 1;
             confirmDialog(block ? 'Block DNS in AdGuard Home' : 'Allow DNS in AdGuard Home',
@@ -1828,10 +1840,11 @@
                     '<li>A device using another DNS server is not affected; Ban stops it at the firewall instead.</li>'
                     : '<li>The address is removed from the AdGuard Home disallowed clients.</li>') + '</ul>',
                 block ? 'Block DNS' : 'Allow DNS', block).done(function () {
+                    dnsError = '';
                     search('netmap/adguard/block/' + encodeURIComponent(h.ip) + '/' + (block ? '1' : '0'), {}).done(function (r) {
-                        if (!r || r.status !== 'ok') { fwMessage('danger', esc((r && r.message) || 'AdGuard Home refused the change')); }
+                        if (!r || r.status !== 'ok') { dnsFailed(r); }
                         loadAdguard();
-                    });
+                    }).fail(function (xhr) { dnsFailed(null, xhr); });
                 });
         });
 
@@ -2006,9 +2019,10 @@
             loadScans();
             return $.when(
                 get('interfaces/overview/interfaces_info'),
-                search('hostdiscovery/service/search', {current: 1, rowCount: -1, searchPhrase: ''}),
+                search('hostdiscovery/service/search', {current: 1, rowCount: -1, searchPhrase: ''})
+                    .then(null, function () { return $.Deferred().resolve([{rows: []}]); }),
                 search('kea/leases4/search', {current: 1, rowCount: -1, searchPhrase: ''}).then(null, function () { return $.Deferred().resolve([{rows: []}]); }),
-                get('diagnostics/interface/get_arp'),
+                get('diagnostics/interface/get_arp').then(null, function () { return $.Deferred().resolve([[]]); }),
                 get('instanton/status/clients').then(null, function () { return $.Deferred().resolve([null]); }),
                 get('instanton/status/topology').then(null, function () { return $.Deferred().resolve([null]); }),
                 get('netmap/devices/list').then(null, function () { return $.Deferred().resolve([{devices: []}]); }),
@@ -2094,5 +2108,5 @@
         });
     }
 
-    window.Netmap = {start: start, guessType: guessType, inCidr: inCidr, portLabel: portLabel};
+    window.Netmap = {start: start, guessType: guessType, inCidr: inCidr, portLabel: portLabel, Model: Model};
 }(window, jQuery));

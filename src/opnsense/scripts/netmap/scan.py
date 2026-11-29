@@ -27,6 +27,7 @@ import time
 import xml.etree.ElementTree as ET
 
 STATE_DIR = os.environ.get('NETMAP_STATE_DIR', '/var/db/netmap/scans')
+CONFIG_XML = os.environ.get('NETMAP_CONFIG_XML', '/conf/config.xml')
 MAX_RUNNING = 2
 KEEP = 5  # scans kept per device
 MAC_RE = re.compile(r'^([0-9a-f]{2}:){5}[0-9a-f]{2}$')
@@ -75,6 +76,34 @@ def default_interface():
     return m.group(1) if m else None
 
 
+def uplink_interfaces():
+    """Device names of every interface that leads out of the site: the one of the default
+    route, and every interface the configuration gives a gateway or a provider-assigned
+    address. The default route alone is not enough: with two uplinks it names only the
+    one in use, and the other would be scanned."""
+    out = set()
+    current = default_interface()
+    if current:
+        out.add(current)
+    try:
+        root = ET.parse(CONFIG_XML).getroot()
+    except (OSError, ET.ParseError):
+        return out
+    devices, names = {}, set()
+    for node in root.findall('./interfaces/*'):
+        dev = (node.findtext('if') or '').strip()
+        if dev:
+            devices[node.tag] = dev
+        if (node.findtext('gateway') or '').strip() or \
+                (node.findtext('ipaddr') or '').strip().lower() in ('dhcp', 'pppoe', 'pptp', 'l2tp'):
+            names.add(node.tag)
+    for item in root.iter('gateway_item'):
+        if (item.findtext('ipprotocol') or 'inet').strip() == 'inet' and (item.findtext('interface') or '').strip():
+            names.add(item.findtext('interface').strip())
+    out.update(devices[n] for n in names if n in devices)
+    return out
+
+
 def local_networks():
     """[(interface, IPv4Interface)] of every address configured on the firewall."""
     try:
@@ -104,12 +133,13 @@ def allowed(ip):
         return 'not an IPv4 address'
     if addr.version != 4 or not addr.is_private:
         return 'only private IPv4 addresses are scanned'
-    wan = default_interface()
+    uplinks = uplink_interfaces()
     for iface, net in local_networks():
         if addr == net.ip:
             return 'that is the firewall itself'
         if addr in net.network and net.network.prefixlen < 31:
-            if iface == wan or iface.startswith(('lo', 'wg', 'tun', 'ovpn', 'tailscale', 'enc')):
+            if iface in uplinks or iface.startswith(('lo', 'wg', 'tun', 'tap', 'ovpn', 'tailscale', 'zt', 'ipsec',
+                                                     'gif', 'gre', 'enc')):
                 return 'scanning the uplink or VPN networks is not allowed'
             return None
     return 'the address is not on a network attached to this firewall'
