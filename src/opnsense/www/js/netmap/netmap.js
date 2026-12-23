@@ -1458,15 +1458,18 @@
         function setMember(key, mac, on) { return setMembers(key, [mac], on); }
 
         function setMembers(key, macs, on) {
-            var def = defOf(key), a = model.fw.aliases[def.alias];
-            var list = $.grep(a ? a.content : [], function (m) { return macs.indexOf(m) < 0; });
-            if (on) { list = list.concat(macs); }
-            var content = list.join('\n');
-            var created = false;
-            var save = a ? call('firewall/alias/set_item/' + encodeURIComponent(a.uuid), {alias: {content: content}})
-                : call('firewall/alias/add_item', {alias: {enabled: '1', name: def.alias, type: 'mac', content: content,
-                    description: 'Network Map: devices ' + def.label}});
-            return save.then(function () { return on ? ensureRule(key) : false; })
+            var def = defOf(key), created = false;
+            // the whole list is written back: read it again first, or a device blocked elsewhere
+            // since the last read (another browser, another administrator) would be let in again
+            return loadFirewall().then(function () {
+                var a = model.fw.aliases[def.alias];
+                var list = $.grep(a ? a.content : [], function (m) { return macs.indexOf(m) < 0; });
+                if (on) { list = list.concat(macs); }
+                var content = list.join('\n');
+                return a ? call('firewall/alias/set_item/' + encodeURIComponent(a.uuid), {alias: {content: content}})
+                    : call('firewall/alias/add_item', {alias: {enabled: '1', name: def.alias, type: 'mac', content: content,
+                        description: 'Network Map: devices ' + def.label}});
+            }).then(function () { return on ? ensureRule(key) : false; })
                 .then(function (made) { created = made; return call('firewall/alias/reconfigure'); })
                 .then(function () { return created ? applyRules() : null; });
         }
