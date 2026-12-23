@@ -660,10 +660,12 @@
             $bar.html('<div class="alert alert-info nm-group-box">' + icon('object-group') + ' Group <b>' + esc(filters.group) + '</b>: ' +
                 esc(members.length) + ' devices, ' + esc(blocked) + ' without Internet. ' +
                 '<button type="button" class="btn btn-warning btn-xs" data-group-net="1">' + icon('ban') + ' Block Internet for all</button> ' +
-                '<button type="button" class="btn btn-success btn-xs" data-group-net="0">' + icon('unlock') + ' Allow Internet for all</button></div>');
+                '<button type="button" class="btn btn-success btn-xs" data-group-net="0">' + icon('unlock') + ' Allow Internet for all</button>' +
+                (groupError ? '<div class="text-danger">' + icon('exclamation-triangle') + ' ' + esc(groupError) + '</div>' : '') + '</div>');
         }
 
-        $root.on('change', '.nm-group', function () { filters.group = $(this).val(); save(); draw(); });
+        var groupError = '';  // last refused change of a group; the bar is drawn again with every update
+        $root.on('change', '.nm-group', function () { filters.group = $(this).val(); groupError = ''; save(); draw(); });
         $root.on('click', '[data-group-net]', function () {
             var on = $(this).data('group-net') === 1, group = filters.group;
             var macs = $.map(model.hosts, function (h) { return h.group === group ? h.mac : null; });
@@ -674,7 +676,9 @@
                     : 'Their Internet access follows your other rules again.') + '</li><li>Devices added to the group later are not ' +
                 'included automatically.</li></ul>', on ? 'Block Internet' : 'Allow Internet', on)
                 .done(function () {
-                    setMembers('nowan', macs, on).always(function () { loadFirewall().always(draw); });
+                    groupError = '';
+                    setMembers('nowan', macs, on).fail(function (err) { groupError = why(err); })
+                        .always(function () { loadFirewall().always(draw); });
                 });
         });
 
@@ -1340,6 +1344,8 @@
             }
             search('kea/dhcpv4/del_reservation/' + encodeURIComponent(h.res.uuid), {}).done(function (r) {
                 if (r && r.result === 'deleted') { keaPending = true; afterSave(); } else { editMessage('danger', failure(r)); }
+            }).fail(function (xhr) {
+                editMessage('danger', xhr.status === 403 ? 'Your account may not make this change.' : 'HTTP ' + esc(xhr.status));
             });
         });
         $drawer.on('click', '[data-kea-apply]', function () {
@@ -1991,8 +1997,11 @@
             var $b = $(this), key = $b.data('unrestrict'), mac = $b.data('mac');
             fwDialog(key, false, model.hosts[mac] || {name: mac}).done(function () {
                 $b.prop('disabled', true).html(icon('spinner fa-pulse'));
-                setMember(key, mac, false).always(function () {
-                    loadFirewall().always(function () { $root.find('.nm-restrict').html(restrictionsHtml()); draw(); if (selected) { renderEdit(); } });
+                var error = '';
+                setMember(key, mac, false).fail(function (err) {
+                    error = '<div class="alert alert-danger small">' + esc(why(err)) + '</div>';
+                }).always(function () {
+                    loadFirewall().always(function () { $root.find('.nm-restrict').html(error + restrictionsHtml()); draw(); if (selected) { renderEdit(); } });
                 });
             });
         });
