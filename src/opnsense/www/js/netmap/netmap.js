@@ -929,6 +929,10 @@
             return out;
         }
 
+        // the panel is drawn again every few seconds: remember that the list was opened for this device
+        var scansOpenFor = null;
+        $drawer.on('click', '.nm-scan-hist summary', function () { scansOpenFor = this.parentNode.open ? null : selected; });
+
         // earlier scans of the device, each with what changed compared with the scan before it
         function scanHistoryHtml(sc) {
             var list = [sc].concat(sc.history || []);
@@ -947,7 +951,7 @@
                         return '<span class="text-success">' + icon('minus') + ' ' + esc(k) + ' closed since</span>';
                     }).join('') : '<span>no change in the next scan</span>') + '</div></li>');
             }
-            return '<details class="nm-scan-hist"><summary class="small">' + esc(list.length - 1) + ' earlier scan' +
+            return '<details class="nm-scan-hist"' + (scansOpenFor === selected ? ' open' : '') + '><summary class="small">' + esc(list.length - 1) + ' earlier scan' +
                 (list.length > 2 ? 's' : '') + '</summary><ul class="nm-list">' + rows.join('') + '</ul></details>';
         }
 
