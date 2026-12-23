@@ -2022,6 +2022,10 @@
             if (!updatedAt) { return; }
             var sec = Math.max(0, Math.round((Date.now() - updatedAt) / 1000));
             var text = sec < 2 ? 'just now' : (sec < 60 ? sec + ' s ago' : Math.floor(sec / 60) + ' min ago');
+            if (sec > 4 * EVERY.states) {  // several reads in a row failed (session expired, firewall not reachable)
+                status('<span class="text-danger">' + icon('exclamation-triangle') + ' not updated for ' + esc(text.replace(' ago', '')) + '</span>');
+                return;
+            }
             status('<span title="Last read ' + esc(new Date(updatedAt).toLocaleTimeString()) + '">' + icon('circle') + ' live &middot; updated ' +
                 esc(text) + '</span>');
         }
@@ -2080,9 +2084,8 @@
         function every(name, seconds, fn) {
             function run() {
                 if (document.hidden) { timers[name] = setTimeout(run, 2000); return; }
-                $.when(fn()).always(function () {
+                $.when(fn()).done(markUpdated).always(function () {
                     draw();
-                    markUpdated();
                     timers[name] = setTimeout(run, seconds * 1000);
                 });
             }
@@ -2110,11 +2113,11 @@
         }, function () { return $.Deferred().resolve(); }).then(function () {
             return loadHosts();
         }).then(function () {
-            return $.when(loadStates(), loadLog(), loadDns());
-        }).always(function () {
+            // the DNS cache only adds names: the map works without it
+            return $.when(loadStates(), loadLog(), loadDns().then(null, function () { return $.Deferred().resolve(); }));
+        }).done(markUpdated).always(function () {
             loaded = true;
             draw();
-            markUpdated();
             every('states', EVERY.states, loadStates);
             every('log', EVERY.log, loadLog);
             every('hosts', EVERY.hosts, loadHosts);
