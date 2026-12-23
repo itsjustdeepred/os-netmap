@@ -200,7 +200,14 @@ def all_records():
 
 
 def running_scans():
-    return sum(1 for d in all_records() if d.get('status') == 'running' and alive(d.get('pid')))
+    return sum(1 for d in all_records() if running(d))
+
+
+def running(data):
+    """A record left behind by a restart of the firewall says "running" for ever, and its pid can
+    belong to another process by now: no scan lives longer than its time limit."""
+    limit = PROFILES.get(data.get('profile'), ([], 0))[1] + 60
+    return data.get('status') == 'running' and alive(data.get('pid')) and time.time() - (data.get('started') or 0) < limit
 
 
 def alive(pid):
@@ -225,7 +232,7 @@ def start(mac, ip, profile):
     if not nmap_binary():
         return {'status': 'error', 'message': 'nmap is not installed on the firewall (pkg install nmap)'}
     current = load(mac) or {}
-    if current.get('status') == 'running' and alive(current.get('pid')):
+    if running(current):
         return dict(current, message='a scan of this device is already running')
     if running_scans() >= MAX_RUNNING:
         return {'status': 'error', 'message': 'two scans are already running; wait for one to finish'}
@@ -280,7 +287,7 @@ def status(mac):
     data = load(mac)
     if not data:
         return {'status': 'none', 'mac': mac}
-    if data.get('status') == 'running' and not alive(data.get('pid')):
+    if data.get('status') == 'running' and not running(data):
         data.update({'status': 'error', 'message': 'the scan stopped unexpectedly'})
     data.pop('pid', None)
     return data

@@ -104,5 +104,33 @@ class AllowedTest(unittest.TestCase):
             self.assertIsNone(scan.allowed('10.0.20.50'))
 
 
+class RecordTest(unittest.TestCase):
+    MAC = 'aa:bb:cc:00:11:22'
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.patch = mock.patch.object(scan, 'STATE_DIR', self.tmp.name)
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop()
+        self.tmp.cleanup()
+
+    def record(self, age):
+        # our own pid stands for a process that is alive
+        scan.save(self.MAC, {'mac': self.MAC, 'ip': '10.0.20.50', 'profile': 'quick', 'status': 'running',
+                             'started': scan.time.time() - age, 'pid': os.getpid()})
+
+    def test_running(self):
+        self.record(30)
+        self.assertEqual(scan.status(self.MAC)['status'], 'running')
+        self.assertEqual(scan.running_scans(), 1)
+
+    def test_record_of_a_scan_cut_off_by_a_restart(self):
+        self.record(86400)
+        self.assertEqual(scan.status(self.MAC)['status'], 'error')
+        self.assertEqual(scan.running_scans(), 0)
+
+
 if __name__ == '__main__':
     unittest.main()
