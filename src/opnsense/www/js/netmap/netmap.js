@@ -1604,11 +1604,13 @@
 
         $drawer.on('click', '[data-sched-add]', function () {
             var name = $drawer.find('.nm-sched-pick').val();
-            if (name) { $(this).attr('data-fw', 'sched:' + name).attr('data-on', '1').removeAttr('data-sched-add').trigger('click'); }
+            if (name) { changeAccess('sched:' + name, true, $(this)); }
         });
 
-        $drawer.on('click', '[data-fw]', function () {
-            var h = selectedHost(), key = $(this).data('fw'), on = $(this).data('on') === 1, $b = $(this);
+        $drawer.on('click', '[data-fw]', function () { changeAccess($(this).data('fw'), $(this).data('on') === 1, $(this)); });
+
+        function changeAccess(key, on, $b) {
+            var h = selectedHost();
             if (!h || fwBusy) { return; }
             fwDialog(key, on, h).done(function () {
                 fwBusy = true;
@@ -1621,7 +1623,7 @@
                     fwMessage('danger', esc(why(err)));
                 });
             });
-        });
+        }
         $drawer.on('click', '[data-fwd-del]', function () {
             var $b = $(this), uuid = $b.data('fwd-del');
             if (!$b.data('armed')) { $b.data('armed', true).addClass('btn-danger').html(icon('trash') + ' Delete?'); return; }
