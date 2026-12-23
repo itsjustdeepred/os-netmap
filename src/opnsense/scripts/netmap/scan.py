@@ -134,9 +134,10 @@ def allowed(ip):
     if addr.version != 4 or not addr.is_private:
         return 'only private IPv4 addresses are scanned'
     uplinks = uplink_interfaces()
-    for iface, net in local_networks():
-        if addr == net.ip:
-            return 'that is the firewall itself'
+    networks = local_networks()
+    if any(addr == net.ip for _, net in networks):  # every address first: aliases and CARP share a network
+        return 'that is the firewall itself'
+    for iface, net in networks:
         if addr in net.network and net.network.prefixlen < 31:
             if iface in uplinks or iface.startswith(('lo', 'wg', 'tun', 'tap', 'ovpn', 'tailscale', 'zt', 'ipsec',
                                                      'gif', 'gre', 'enc')):

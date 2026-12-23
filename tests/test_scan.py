@@ -84,6 +84,14 @@ class AllowedTest(unittest.TestCase):
         self.assertIn('private', scan.allowed('8.8.8.8'))
         self.assertIn('not an IPv4', scan.allowed('nonsense'))
 
+    def test_second_address_of_the_firewall_refused(self):
+        out = IFCONFIG.replace('broadcast 10.0.20.255\n', 'broadcast 10.0.20.255\n'
+                               '\tinet 10.0.20.254 netmask 0xffffff00 broadcast 10.0.20.255 vhid 1\n')
+        with mock.patch.object(scan.subprocess, 'run', lambda cmd, **kw: mock.Mock(
+                stdout=out if cmd[0] == 'ifconfig' else 'interface: igc0\n')):
+            self.assertIn('firewall itself', scan.allowed('10.0.20.254'))
+            self.assertIsNone(scan.allowed('10.0.20.50'))
+
     def test_standby_uplink_refused(self):
         # the default route is on igc0; igc3 is an uplink too, known from its gateway
         self.assertEqual(scan.uplink_interfaces(), {'igc0', 'igc3'})
