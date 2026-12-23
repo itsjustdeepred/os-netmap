@@ -72,6 +72,7 @@ class DevicesController extends ApiMutableModelControllerBase
         foreach (['name', 'kind', 'notes', 'group'] as $field) {
             $values[$field] = trim((string)$this->request->getPost($field));
         }
+        Config::getInstance()->lock();
         $mdl = $this->getModel();
         $found = null;
         foreach ($mdl->devices->device->iterateItems() as $uuid => $d) {
@@ -114,6 +115,7 @@ class DevicesController extends ApiMutableModelControllerBase
         if (!is_array($macs) || count($macs) > 2000) {
             return ['result' => 'failed', 'message' => 'invalid list'];
         }
+        Config::getInstance()->lock();
         $mdl = $this->getModel();
         $byMac = [];
         foreach ($mdl->devices->device->iterateItems() as $uuid => $d) {
