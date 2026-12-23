@@ -903,16 +903,18 @@
         }
 
         function startScan(profile) {
-            var h = model.hosts[selected];
+            var h = model.hosts[selected], mac = selected;
             if (!h || !h.ip) { return; }
             drawerData.scan = {status: 'running', profile: profile, started: Date.now() / 1000};
             renderDrawer();
             search('netmap/scan/start/' + h.mac.replace(/:/g, '-') + '/' + encodeURIComponent(h.ip) + '/' + profile, {}).done(function (d) {
+                if (selected !== mac) { return; }  // another device was opened in the meantime
                 drawerData.scan = d;
                 renderDrawer();
                 clearTimeout(timers.scan);
                 if (d && d.status === 'running') { timers.scan = setTimeout(loadScan, 3000); }
             }).fail(function (xhr) {
+                if (selected !== mac) { return; }
                 drawerData.scan = {status: 'error', message: xhr.status === 403 ? 'your account may not start scans ' +
                     '(privilege "Reporting: Network Map: scan devices")' : 'HTTP ' + xhr.status};
                 renderDrawer();
