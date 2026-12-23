@@ -58,10 +58,14 @@ def load(ip):
 def save(key, data):
     os.makedirs(STATE_DIR, mode=0o750, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=STATE_DIR, prefix='.%s.' % key.replace(':', '-'))
-    with os.fdopen(fd, 'w') as fh:
-        json.dump(data, fh)
-    os.chmod(tmp, 0o640)
-    os.replace(tmp, path_of(key))
+    try:
+        with os.fdopen(fd, 'w') as fh:
+            json.dump(data, fh)
+        os.chmod(tmp, 0o640)
+        os.replace(tmp, path_of(key))
+    except BaseException:
+        os.unlink(tmp)
+        raise
 
 
 # --------------------------------------------------------------------------
@@ -261,7 +265,7 @@ def run(mac, ip, profile):
         proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=timeout)
         with open(xml_path) as fh:
             text = fh.read()
-        if not text.strip():
+        if proc.returncode or not text.strip():  # nmap gave up: the XML is cut off, the reason is on stderr
             raise ValueError((proc.stderr or 'nmap produced no output').strip()[-300:])
         result = parse_xml(text)
         # the address may have moved to another device since the scan was asked for

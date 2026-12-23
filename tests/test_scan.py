@@ -121,6 +121,23 @@ class RecordTest(unittest.TestCase):
         scan.save(self.MAC, {'mac': self.MAC, 'ip': '10.0.20.50', 'profile': 'quick', 'status': 'running',
                              'started': scan.time.time() - age, 'pid': os.getpid()})
 
+    def test_reason_of_a_failed_scan(self):
+        def nmap(cmd, **kw):
+            with open(cmd[cmd.index('-oX') + 1], 'w') as fh:
+                fh.write('<?xml version="1.0"?>\n<nmaprun>\n')
+            return mock.Mock(returncode=1, stderr='Failed to open device vlan0.20\nQUITTING!\n')
+        with mock.patch.object(scan.subprocess, 'run', nmap), mock.patch.object(scan, 'nmap_binary', lambda: 'nmap'):
+            scan.run(self.MAC, '10.0.20.50', 'quick')
+        result = scan.status(self.MAC)
+        self.assertEqual(result['status'], 'error')
+        self.assertIn('Failed to open device', result['message'])
+
+    def test_failed_write_leaves_no_file_behind(self):
+        with mock.patch.object(scan.json, 'dump', side_effect=OSError(28, 'No space left on device')):
+            with self.assertRaises(OSError):
+                scan.save(self.MAC, {})
+        self.assertEqual(os.listdir(self.tmp.name), [])
+
     def test_running(self):
         self.record(30)
         self.assertEqual(scan.status(self.MAC)['status'], 'running')
