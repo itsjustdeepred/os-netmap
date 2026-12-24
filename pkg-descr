@@ -18,6 +18,15 @@ configured in its settings.
 Plugin Changelog
 ================
 
+1.0.2
+
+* The map is no longer called live when the firewall does not answer
+* Bans made elsewhere are kept when a device is banned or unbanned
+* Refused changes of a group, a block or a reservation are shown
+* Port scans: failures are explained, results stay with their device, and the
+  firewall's own addresses and uplinks are refused
+* Device names are saved with the configuration locked
+
 1.0.1
 
 * Physical view: device addresses are no longer drawn inside a bordered box
